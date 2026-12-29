@@ -1,8 +1,9 @@
 'use strict';
 class DCLogic {}
 class Component extends DCLogic {
-state = { n: 0, menu: '', scene: '', from: -1, goal: 30, day: 0, first: true, sheet: true };
+state = { n: 0, menu: '', pane: 'list', swap: false, scene: '', from: -1, goal: 30, day: 0, first: true, sheet: true };
 pace = [0, 4, 7, 10, 12, 16, 19, 22, 25, 30];
+say(n, o) { if (window.SOUND) window.SOUND.play(n, o); }
 daysOf(g) { return this.pace.map(d => d && Math.max(1, Math.round(d * g / 30))); }
 tops = [405, 372, 356, 330, 300, 300, 300, 300, 300, 300];
 componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); }
@@ -11,11 +12,13 @@ this.setState(Object.assign({ sheet: false, going: true, back: true }, more));
 this.t1 = setTimeout(() => { this.setState({ going: false, first: false }); if (then) then(); }, 750);
 }
 goal(box) {
+this.say('tap');
 window.WHEEL.set(box.querySelector('.w'), this.state.goal);
-this.setState({ menu: '', going: true, back: false });
+this.setState({ menu: '', swap: false, going: true, back: false });
 this.t1 = setTimeout(() => this.setState({ sheet: true, going: false }), 330);
 }
 keep(box) {
+this.say(this.state.first ? 'start' : 'tap');
 const g = window.WHEEL.get(box.querySelector('.w')) || this.state.goal, d = this.daysOf(g);
 if (this.state.first) { this.leave({ goal: g }, () => window.RUNNER_POKE && window.RUNNER_POKE(box)); return; }
 let n = 0; d.forEach((x, i) => { if (x <= this.state.day) n = i; });
@@ -23,9 +26,10 @@ this.leave({ goal: g, n, quiet: false });
 }
 begin() {
 const old = this.state.n, num = this.state.day;
-if (num === 0) { this.setState({ menu: '' }); return; }
-if (old === 0) { this.setState({ menu: '', scene: 'count', from: 0, num }); this.t1 = setTimeout(() => this.setState({ scene: '', from: -1, day: 0 }), 4600); return; }
-this.setState({ menu: '', scene: 'down', from: old, num });
+if (num === 0) { this.setState({ menu: '', swap: false }); return; }
+if (window.SOUND) window.SOUND.count(num, Math.min(4.1, 1.2 + num * .16));
+if (old === 0) { this.setState({ menu: '', swap: false, scene: 'count', from: 0, num }); this.t1 = setTimeout(() => this.setState({ scene: '', from: -1, day: 0 }), 4600); return; }
+this.setState({ menu: '', swap: false, scene: 'down', from: old, num });
 this.t1 = setTimeout(() => {
 this.setState({ n: 0, day: 0, scene: 'storm' });
 this.t2 = setTimeout(() => this.setState({ scene: '', from: -1, quiet: true }), 3700);
@@ -39,6 +43,8 @@ s.style.borderRadius = x < 0 ? '36px' : '0px';
 }
 renderVals() {
 const s = this.state, n = s.n, open = s.menu !== '', busy = s.scene !== '', W = 250, from = s.num || 0, still = busy || s.sheet || s.going, box = e => e.currentTarget.closest('[data-stage]');
+// the menu and the question share one place: the first is gone before the second comes, and what was open stays as it is while the world slides back over it
+const side = k => { const on = s.pane === k; return [on && !s.sheet && (k === 'list' && !busy || open) ? 'visible' : 'hidden', on ? 1 : 0, s.swap ? on ? 'opacity .18s .13s, visibility 0s .13s' : 'opacity .12s, visibility 0s .12s' : !open && on ? 'visibility 0s .45s' : 'none']; };
 const v = {
 won: s.day === 1 ? 'יום אחד' : s.day + ' ימים',
 day: busy ? Array.from({ length: from + 1 }, (_, i) => i).join('\n') : s.day, ty: this.tops[n] + 'px', th: (672 - this.tops[n]) + 'px',
@@ -46,15 +52,16 @@ next: 'שלב ' + (n + 1) + ' מתוך 10. לשלב הבא',
 advance: () => { if (this.swiped || still) return; const k = (n + 1) % 10; this.setState({ n: k, day: this.daysOf(s.goal)[k], quiet: false }); },
 goal: e => this.goal(box(e)),
 done: e => { if (s.sheet) this.keep(box(e)); },
-cancel: () => { if (s.sheet && !s.first) this.leave({}); },
+cancel: () => { if (s.sheet && !s.first) { this.say('close'); this.leave({}); } },
 doneT: s.first ? 'מתחילים' : 'שמירה', cxD: s.first ? 'none' : 'block',
-openMenu: () => { if (!this.swiped && !still) this.setState({ menu: 'list' }); },
-close: () => { if (s.sheet) this.leave({}); else if (!this.swiped) this.setState({ menu: '' }); },
-ask: () => this.setState({ menu: 'ask' }),
-back: () => this.setState({ menu: 'list' }),
-fall: () => this.begin(),
-key: e => { if (e.key !== 'Escape') return; if (s.sheet && !s.first) this.leave({}); else if (open) this.setState({ menu: '' }); },
-down: e => { this.swiped = false; this.p = still || e.target.closest('[data-win]') ? null : { x: e.clientX, y: e.clientY, on: false, k: e.currentTarget.getBoundingClientRect().width / 390 || 1 }; },
+openMenu: () => { if (!this.swiped && !still) { this.say('open'); this.setState({ menu: 'list', pane: 'list', swap: false }); } },
+close: () => { if (!s.sheet && this.swiped) return; this.say('close'); if (s.sheet) this.leave({}); else this.setState({ menu: '', swap: false }); },
+goalN: s.goal, goalU: s.goal === 1 ? 'יום' : 'ימים',
+ask: () => { if (s.menu !== 'list') return; this.say('deep'); this.setState({ menu: 'ask', pane: 'ask', swap: true }); },
+back: () => { if (s.menu !== 'ask') return; this.say('tap'); this.setState({ menu: 'list', pane: 'list', swap: true }); },
+fall: () => { if (s.menu !== 'ask') return; this.say('deep', { r: .8 }); this.begin(); },
+key: e => { if (e.key !== 'Escape') return; if (s.sheet && !s.first) this.leave({}); else if (open) this.setState({ menu: '', swap: false }); },
+down: e => { if (!open && s.pane !== 'list') this.setState({ pane: 'list', swap: false }); this.swiped = false; this.p = still || e.target.closest('[data-win]') ? null : { x: e.clientX, y: e.clientY, on: false, k: e.currentTarget.getBoundingClientRect().width / 390 || 1 }; },
 move: e => {
 const p = this.p; if (!p) return;
 const dx = (e.clientX - p.x) / p.k, dy = (e.clientY - p.y) / p.k;
@@ -65,13 +72,13 @@ up: e => {
 const p = this.p; this.p = null; if (!p || !p.on) return;
 const now = open ? !(p.dx > 45) : Math.abs(p.dx) > 45;
 this.place(e.currentTarget, now ? -W : 0, false);
-if (now !== open) this.setState({ menu: now ? 'list' : '' });
+if (now !== open) { this.say(now ? 'open' : 'close'); this.setState(now ? { menu: 'list', pane: 'list', swap: false } : { menu: '', swap: false }); }
 },
 z0: s.scene === 'storm' ? 1 : 0, ca: s.scene === 'storm' ? 'dark 2.8s ease-in-out both' : 'none',
 slide: s.sheet ? 'translateY(calc(-' + (s.first ? 300 : 284) + 'px - var(--cut) * .8))' : open ? 'translateX(-' + W + 'px)' : 'translateX(0px)',
 sceneT: s.sheet || s.going && s.back ? 'transform .7s cubic-bezier(.4,0,.15,1), border-radius .3s' : 'transform .45s cubic-bezier(.2,.8,.2,1), border-radius .45s', radius: open ? '36px' : '0px',
 cardY: s.sheet ? 'translateY(0px)' : 'translateY(100%)', cardV: s.sheet ? 'visible' : 'hidden', gripV: s.sheet || s.going ? 'hidden' : 'visible', shutV: open || s.sheet && !s.first ? 'visible' : 'hidden',
-listV: s.menu === 'ask' || busy || s.sheet ? 'hidden' : 'visible', listO: s.menu === 'ask' ? 0 : 1, askV: s.menu === 'ask' ? 'visible' : 'hidden', askO: s.menu === 'ask' ? 1 : 0,
+listV: side('list')[0], listO: side('list')[1], listT: side('list')[2], askV: side('ask')[0], askO: side('ask')[1], askT: side('ask')[2],
 numN: -112 * from + 'px', numA: busy ? 'back ' + Math.min(4.1, 1.2 + from * .16) + 's cubic-bezier(.5,0,.2,1) .35s both' : 'none'
 };
 for (let i = 0; i < 10; i++) {
